@@ -56,13 +56,15 @@ export function LocationMap({ selectedLocationId, onSelectLocation }) {
       }).addTo(map);
 
       // Create interactive popup element
+      const latLabel = `${Math.abs(loc.coordinates[0]).toFixed(2)}° ${loc.coordinates[0] >= 0 ? 'N' : 'S'}`;
+      const lonLabel = `${Math.abs(loc.coordinates[1]).toFixed(2)}° ${loc.coordinates[1] >= 0 ? 'E' : 'W'}`;
       const popupDiv = document.createElement('div');
       popupDiv.className = 'map-popup-card';
       popupDiv.innerHTML = `
         <h4 class="popup-city-title">${loc.name}</h4>
         <p class="popup-stat-line"><strong>Climate:</strong> ${loc.climate}</p>
         <p class="popup-stat-line"><strong>Grid Elevation:</strong> ${loc.elevation}</p>
-        <p class="popup-stat-line"><strong>Coordinates:</strong> ${loc.coordinates[0]}° N, ${Math.abs(loc.coordinates[1])}° W</p>
+        <p class="popup-stat-line"><strong>Coordinates:</strong> ${latLabel}, ${lonLabel}</p>
         <p class="popup-stat-line"><strong>Data span:</strong> ${loc.years}</p>
         ${
           isSelected
@@ -105,6 +107,7 @@ export function LocationMap({ selectedLocationId, onSelectLocation }) {
         <div
           ref={containerRef}
           className="leaflet-map-element"
+          aria-label="Interactive map of NSRDB solar simulation sites"
           style={{ width: '100%', height: '100%' }}
         />
       </div>

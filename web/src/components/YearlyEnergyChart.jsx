@@ -8,21 +8,27 @@ export function YearlyEnergyChart({
   heldOutYears,
   isMultiYear,
 }) {
-  if (!selectedConfig || !selectedConfig.per_year) {
+  const perYearEntries =
+    selectedConfig && selectedConfig.per_year
+      ? Object.entries(selectedConfig.per_year)
+          .map(([yr, kwh]) => ({
+            year: parseInt(yr, 10),
+            kwh,
+            isHeldOut: heldOutYears ? heldOutYears.includes(parseInt(yr, 10)) : false,
+          }))
+          .sort((a, b) => a.year - b.year)
+      : [];
+
+  if (perYearEntries.length === 0) {
     return (
-      <div className="dashboard-card yearly-chart-card empty-card">
-        <p>No annual energy data available for configuration.</p>
+      <div className="dashboard-card yearly-chart-card empty-state-panel">
+        <h3 className="card-title-main">Historical Annual Energy Series</h3>
+        <p className="empty-state-subtext">
+          Select a configuration cell on the heatmap to inspect its annual energy breakdown.
+        </p>
       </div>
     );
   }
-
-  const perYearEntries = Object.entries(selectedConfig.per_year)
-    .map(([yr, kwh]) => ({
-      year: parseInt(yr, 10),
-      kwh,
-      isHeldOut: heldOutYears ? heldOutYears.includes(parseInt(yr, 10)) : false,
-    }))
-    .sort((a, b) => a.year - b.year);
 
   const trainingMeanKwh = selectedConfig.training?.mean_kwh ?? 0;
 
@@ -97,9 +103,9 @@ export function YearlyEnergyChart({
     });
 
     annotations.push({
-      x: allYears.length - 0.5,
+      x: 1,
       y: trainingMeanKwh,
-      xref: 'x',
+      xref: 'paper',
       yref: 'y',
       text: `Mean: ${formatKwh(trainingMeanKwh, 0)} kWh`,
       showarrow: false,
@@ -107,7 +113,7 @@ export function YearlyEnergyChart({
       yanchor: 'bottom',
       yshift: 4,
       font: { size: 10, color: '#dc2626', family: 'system-ui, sans-serif' },
-      bgcolor: 'rgba(255, 255, 255, 0.85)',
+      bgcolor: 'rgba(255, 255, 255, 0.9)',
       bordercolor: '#fca5a5',
       borderwidth: 1,
     });
@@ -119,17 +125,20 @@ export function YearlyEnergyChart({
   const layout = {
     autosize: true,
     showlegend: false,
-    margin: { t: 15, r: 16, b: 40, l: 55 },
+    bargap: 0.24,
+    margin: { t: 20, r: 16, b: 44, l: 56 },
     xaxis: {
-      title: { text: 'Weather Observation Year', font: { size: 11, color: '#334155' } },
+      title: { text: 'Weather Observation Year', font: { size: 11, color: '#334155' }, standoff: 8 },
       type: 'category',
+      automargin: true,
       tickfont: { size: 11, color: '#475569' },
       gridcolor: '#f1f5f9',
     },
     yaxis: {
-      title: { text: 'Annual AC Energy (kWh)', font: { size: 11, color: '#334155' } },
+      title: { text: 'Annual AC Energy (kWh)', font: { size: 11, color: '#334155' }, standoff: 8 },
       range: [0, yUpper],
       rangemode: 'tozero',
+      automargin: true,
       tickfont: { size: 11, color: '#475569' },
       gridcolor: '#e2e8f0',
     },

@@ -32,7 +32,7 @@ export default function App() {
   );
 
   // Fetch precomputed data bundle from Vite public directory
-  const { data, loading, error } = useSolarData(activeLocation.file);
+  const { data, loading, error, retry } = useSolarData(activeLocation.file);
 
   // Reset manual configuration inspection when switching locations
   const handleLocationChange = (newLocationId) => {
@@ -76,109 +76,145 @@ export default function App() {
     setManualSelection({ tilt, azimuth });
   };
 
+  const hasValidData =
+    !loading &&
+    !error &&
+    data &&
+    Array.isArray(data.configurations) &&
+    data.configurations.length > 0;
+
   return (
     <div className="dashboard-root">
       <Header />
 
-      {loading && (
-        <div className="dashboard-loading-overlay">
-          <div className="solar-spinner"></div>
-          <p>Loading NREL NSRDB solar model estimates for {activeLocation.name}...</p>
-        </div>
-      )}
+      <main className="dashboard-main-container">
+        {/* Left Sidebar remains mounted so location switching and map transitions stay smooth */}
+        <aside className="dashboard-sidebar">
+          <LocationSelector
+            selectedLocationId={selectedLocationId}
+            onSelectLocation={handleLocationChange}
+          />
 
-      {error && (
-        <div className="dashboard-error-state">
-          <h3 className="error-title">Unable to Load Solar Model Data</h3>
-          <p>{error}</p>
-          <button
-            type="button"
-            className="popup-select-btn"
-            style={{ width: 'auto', padding: '8px 16px', marginTop: '12px' }}
-            onClick={() => handleLocationChange(selectedLocationId)}
-          >
-            Retry Loading
-          </button>
-        </div>
-      )}
+          <LocationMap
+            selectedLocationId={selectedLocationId}
+            onSelectLocation={handleLocationChange}
+          />
 
-      {!loading && !error && data && (
-        <main className="dashboard-main-container">
-          {/* Left Sidebar */}
-          <aside className="dashboard-sidebar">
-            <LocationSelector
-              selectedLocationId={selectedLocationId}
-              onSelectLocation={handleLocationChange}
-            />
+          <RiskSlider
+            lambdaValue={lambdaValue}
+            onChangeLambda={setLambdaValue}
+            isMultiYear={activeLocation.isMultiYear}
+          />
+        </aside>
 
-            <LocationMap
-              selectedLocationId={selectedLocationId}
-              onSelectLocation={handleLocationChange}
-            />
+        {/* Main Analytics Content */}
+        <section className="dashboard-content">
+          {loading && (
+            <div className="dashboard-card dashboard-state-card" role="status" aria-live="polite">
+              <div className="solar-spinner" aria-hidden="true"></div>
+              <h3 className="state-card-title">Loading {activeLocation.name} Solar Data...</h3>
+              <p className="state-card-text">
+                Retrieving precomputed NREL NSRDB weather and pvlib energy estimates across 361 orientations.
+              </p>
+            </div>
+          )}
 
-            <RiskSlider
-              lambdaValue={lambdaValue}
-              onChangeLambda={setLambdaValue}
-              isMultiYear={activeLocation.isMultiYear}
-            />
-          </aside>
+          {!loading && error && (
+            <div className="dashboard-card dashboard-error-state" role="alert">
+              <div className="error-icon-wrap" aria-hidden="true">!</div>
+              <h3 className="error-title">Unable to Load {activeLocation.name} Dataset</h3>
+              <p className="error-message-text">{error}</p>
+              <p className="error-guidance-text">
+                Retry fetching the dataset or select another site from the sidebar.
+              </p>
+              <div className="state-actions-row">
+                <button
+                  type="button"
+                  className="retry-load-btn"
+                  onClick={retry}
+                  disabled={loading}
+                >
+                  Retry Loading
+                </button>
+              </div>
+            </div>
+          )}
 
-          {/* Main Analytics Content */}
-          <section className="dashboard-content">
-            {/* Top Metric Cards */}
-            <SummaryCards
-              optimalConfig={optimalConfig}
-              selectedConfig={selectedConfig}
-              lambdaValue={lambdaValue}
-              isMultiYear={activeLocation.isMultiYear}
-              onResetToOptimal={handleResetToOptimal}
-            />
+          {!loading && !error && !hasValidData && (
+            <div className="dashboard-card dashboard-state-card empty-state-panel">
+              <h3 className="state-card-title">No Solar Configuration Data Available</h3>
+              <p className="state-card-text">
+                No valid panel configurations were found for {activeLocation.name}. Try reloading or selecting another site.
+              </p>
+              <div className="state-actions-row">
+                <button
+                  type="button"
+                  className="retry-load-btn"
+                  onClick={retry}
+                >
+                  Reload Dataset
+                </button>
+              </div>
+            </div>
+          )}
 
-            {/* Interactive Energy Optimization Heatmap */}
-            <SolarHeatmap
-              configurations={data.configurations}
-              optimalConfig={optimalConfig}
-              selectedConfig={selectedConfig}
-              lambdaValue={lambdaValue}
-              isMultiYear={activeLocation.isMultiYear}
-              onSelectConfig={handleSelectHeatmapCell}
-            />
-
-            {/* 3D Sunlight View, linked to the selected heatmap configuration */}
-            {selectedConfig && (
-              <SunView3D
-                locationName={activeLocation.name}
-                latitude={activeLocation.coordinates[0]}
-                longitude={activeLocation.coordinates[1]}
-                tilt={selectedConfig.tilt}
-                azimuth={selectedConfig.azimuth}
-              />
-            )}
-
-            {/* Dual Chart Row: Yearly Series & Baseline Benchmarks */}
-            <div className="dual-chart-row">
-              <YearlyEnergyChart
+          {hasValidData && (
+            <>
+              {/* Top Metric Cards */}
+              <SummaryCards
+                optimalConfig={optimalConfig}
                 selectedConfig={selectedConfig}
-                trainYears={data.recommendation?.train_years}
-                heldOutYears={data.recommendation?.held_out_years}
-                isMultiYear={activeLocation.isMultiYear}
-              />
-
-              <BaselineComparison
-                baselinesData={baselinesData}
                 lambdaValue={lambdaValue}
                 isMultiYear={activeLocation.isMultiYear}
+                onResetToOptimal={handleResetToOptimal}
               />
-            </div>
 
-            {/* System Configuration & Provenance */}
-            <ConfigurationDetail
-              metadata={data.metadata}
-              schemaVersion={data.schema_version}
-            />
-          </section>
-        </main>
-      )}
+              {/* Interactive Energy Optimization Heatmap */}
+              <SolarHeatmap
+                configurations={data.configurations}
+                optimalConfig={optimalConfig}
+                selectedConfig={selectedConfig}
+                lambdaValue={lambdaValue}
+                isMultiYear={activeLocation.isMultiYear}
+                onSelectConfig={handleSelectHeatmapCell}
+              />
+
+              {/* 3D Sunlight View, linked to the selected heatmap configuration */}
+              {selectedConfig && (
+                <SunView3D
+                  locationName={activeLocation.name}
+                  latitude={activeLocation.coordinates[0]}
+                  longitude={activeLocation.coordinates[1]}
+                  tilt={selectedConfig.tilt}
+                  azimuth={selectedConfig.azimuth}
+                />
+              )}
+
+              {/* Dual Chart Row: Yearly Series & Baseline Benchmarks */}
+              <div className="dual-chart-row">
+                <YearlyEnergyChart
+                  selectedConfig={selectedConfig}
+                  trainYears={data.recommendation?.train_years}
+                  heldOutYears={data.recommendation?.held_out_years}
+                  isMultiYear={activeLocation.isMultiYear}
+                />
+
+                <BaselineComparison
+                  baselinesData={baselinesData}
+                  lambdaValue={lambdaValue}
+                  isMultiYear={activeLocation.isMultiYear}
+                />
+              </div>
+
+              {/* System Configuration & Provenance */}
+              <ConfigurationDetail
+                metadata={data.metadata}
+                schemaVersion={data.schema_version}
+              />
+            </>
+          )}
+        </section>
+      </main>
     </div>
   );
 }

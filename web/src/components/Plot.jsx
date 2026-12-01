@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import Plotly from 'plotly.js-dist-min';
 import _createPlotlyComponent from 'react-plotly.js/factory';
 
@@ -27,6 +27,25 @@ try {
 }
 
 export function Plot(props) {
+  const wrapperRef = useRef(null);
+
+  useEffect(() => {
+    const container = wrapperRef.current;
+    if (!container || typeof ResizeObserver === 'undefined' || !PlotlyLib?.Plots?.resize) {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      const plotEl = container.querySelector('.js-plotly-plot');
+      if (plotEl) {
+        PlotlyLib.Plots.resize(plotEl);
+      }
+    });
+
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
   if (!PlotComponent) {
     return (
       <div style={{ padding: '20px', color: '#b91c1c', background: '#fef2f2', borderRadius: '8px' }}>
@@ -34,7 +53,12 @@ export function Plot(props) {
       </div>
     );
   }
-  return <PlotComponent {...props} />;
+
+  return (
+    <div ref={wrapperRef} style={{ width: '100%', height: '100%' }}>
+      <PlotComponent {...props} />
+    </div>
+  );
 }
 
 export default Plot;

@@ -569,6 +569,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: dashboard-content;
 }
 
 .dashboard-card {
@@ -577,6 +580,7 @@ body {
   border-radius: 12px;
   padding: 20px;
   box-shadow: var(--shadow-card);
+  min-width: 0;
 }
 
 /* Summary Cards Grid */
@@ -612,6 +616,8 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 10px;
 }
 
@@ -796,6 +802,7 @@ body {
 .heatmap-legend-pills {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -846,8 +853,20 @@ body {
 /* Dual Column Row */
 .dual-chart-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 24px;
+  align-items: stretch;
+}
+
+.yearly-chart-card,
+.baseline-comparison-card {
+  min-width: 0;
+}
+
+@container dashboard-content (max-width: 1120px) {
+  .dual-chart-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Yearly Chart Card */
@@ -897,6 +916,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -1203,20 +1223,54 @@ body {
   text-align: right;
 }
 
-/* Loading & Error States */
-.dashboard-loading-overlay {
+/* Loading, Error & Empty States */
+.dashboard-loading-overlay,
+.dashboard-state-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 400px;
-  gap: 16px;
+  min-height: 320px;
+  gap: 12px;
+  text-align: center;
   color: var(--text-muted);
 }
 
+.state-card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.state-card-text {
+  margin: 0;
+  max-width: 460px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.empty-state-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  text-align: center;
+  gap: 8px;
+}
+
+.empty-state-subtext {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 420px;
+}
+
 .solar-spinner {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border: 4px solid var(--border-color);
   border-top-color: var(--solar-500);
   border-radius: 50%;
@@ -1228,20 +1282,85 @@ body {
 }
 
 .dashboard-error-state {
-  margin: 40px auto;
-  max-width: 600px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
   background: #fef2f2;
   border: 1px solid #fecaca;
   border-radius: 12px;
-  padding: 24px;
+  padding: 28px 24px;
   text-align: center;
   color: #991b1b;
 }
 
+.error-icon-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #fee2e2;
+  border: 1.5px solid #fca5a5;
+  color: #dc2626;
+  font-size: 20px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
 .error-title {
   margin: 0 0 8px 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
+  color: #991b1b;
+}
+
+.error-message-text {
+  margin: 0 0 6px 0;
+  max-width: 520px;
+  font-size: 13.5px;
+  color: #7f1d1d;
+  font-weight: 500;
+}
+
+.error-guidance-text {
+  margin: 0;
+  max-width: 480px;
+  font-size: 12.5px;
+  color: #991b1b;
+  opacity: 0.9;
+}
+
+.state-actions-row {
+  margin-top: 16px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.retry-load-btn {
+  background: var(--solar-500);
+  color: #ffffff;
+  border: none;
+  padding: 9px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.retry-load-btn:hover:not(:disabled) {
+  background: var(--solar-600);
+}
+
+.retry-load-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 /* Footer */
@@ -1260,7 +1379,16 @@ body {
 }
 
 /* Responsive Media Queries */
+@media (max-width: 1480px) {
+  .dual-chart-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1200px) {
+  .dashboard-main-container {
+    grid-template-columns: 320px 1fr;
+  }
   .summary-cards-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -1282,6 +1410,12 @@ body {
 @media (max-width: 640px) {
   .dashboard-header {
     padding: 12px 16px;
+  }
+  .dashboard-content {
+    gap: 16px;
+  }
+  .dashboard-card {
+    padding: 16px;
   }
   .summary-cards-grid {
     grid-template-columns: 1fr;

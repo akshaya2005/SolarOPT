@@ -2,7 +2,16 @@ import React from 'react';
 import { formatDegrees, formatKwh, getAzimuthCardinalLabel } from '../utils/optimization';
 
 export function BaselineComparison({ baselinesData, lambdaValue, isMultiYear }) {
-  if (!baselinesData) return null;
+  if (!baselinesData) {
+    return (
+      <div className="dashboard-card baseline-comparison-card empty-state-panel">
+        <h3 className="card-title-main">Baseline Comparison</h3>
+        <p className="empty-state-subtext">
+          Baseline benchmark data is unavailable for this location.
+        </p>
+      </div>
+    );
+  }
 
   const { optimal, latTilt, tmyProxy } = baselinesData;
 
@@ -44,6 +53,18 @@ export function BaselineComparison({ baselinesData, lambdaValue, isMultiYear }) 
       isOptimal: false,
     },
   ];
+
+  const validCandidates = candidates.filter((c) => c.tilt !== undefined);
+  if (validCandidates.length === 0) {
+    return (
+      <div className="dashboard-card baseline-comparison-card empty-state-panel">
+        <h3 className="card-title-main">Baseline Comparison</h3>
+        <p className="empty-state-subtext">
+          No valid baseline configurations are available to compare.
+        </p>
+      </div>
+    );
+  }
 
   const optimalMean = optimal?.meanKwh || 1;
   const optimalScore = optimal?.score || 1;

@@ -271,13 +271,16 @@ export function SunView3D({ locationName, latitude, longitude, tilt, azimuth }) 
   else if (cosIncidence <= 0) status = 'Sun is behind the panel (no direct light)';
   else status = `Panel catches ${Math.round(directShare * 100)}% of full-strength direct sun`;
 
+  const latLabel = `${Math.abs(latitude).toFixed(2)}° ${latitude >= 0 ? 'N' : 'S'}`;
+  const lonLabel = `${Math.abs(longitude).toFixed(2)}° ${longitude >= 0 ? 'E' : 'W'}`;
+
   return (
     <div className="dashboard-card sun-view-card">
       <div className="card-header-compact">
         <div>
           <h3 className="card-title-main">3D Sunlight View</h3>
           <p className="card-subtitle-main">
-            {locationName} · panel at {tilt}° tilt facing {azimuth}° · drag to rotate, scroll to zoom
+            {locationName} ({latLabel}, {lonLabel}) · panel at {tilt}° tilt facing {azimuth}° · drag to rotate, scroll to zoom
           </p>
         </div>
       </div>

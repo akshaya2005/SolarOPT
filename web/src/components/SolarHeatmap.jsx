@@ -64,7 +64,14 @@ export function SolarHeatmap({
   }, [configurations, lambdaValue]);
 
   if (tilts.length === 0 || azimuths.length === 0) {
-    return <div className="heatmap-empty-state">No configuration data available.</div>;
+    return (
+      <div className="dashboard-card heatmap-card empty-state-panel">
+        <h3 className="card-title-main">Optimization Energy Surface Heatmap</h3>
+        <p className="empty-state-subtext">
+          No orientation configurations are available to plot for this site.
+        </p>
+      </div>
+    );
   }
 
   // Heatmap trace
@@ -167,6 +174,7 @@ export function SolarHeatmap({
       tickvals: azimuths,
       ticktext: azimuths.map((az) => (az === 180 ? '180° (S)' : az === 90 ? '90° (E)' : az === 270 ? '270° (W)' : `${az}°`)),
       tickfont: { size: 10, color: '#475569' },
+      automargin: true,
       showgrid: true,
       gridcolor: '#e2e8f0',
       gridwidth: 0.5,
@@ -180,6 +188,7 @@ export function SolarHeatmap({
       tickvals: tilts,
       ticktext: tilts.map((t) => (t === 0 ? '0° (Flat)' : t === 90 ? '90° (Vert)' : `${t}°`)),
       tickfont: { size: 10, color: '#475569' },
+      automargin: true,
       showgrid: true,
       gridcolor: '#e2e8f0',
       gridwidth: 0.5,
@@ -213,7 +222,9 @@ export function SolarHeatmap({
         <div>
           <h3 className="card-title-main">Optimization Energy Surface Heatmap</h3>
           <p className="card-subtitle-main">
-            Color encodes mean annual generation (AC kWh). Click any cell to inspect its multi-year breakdown.
+            {isMultiYear
+              ? 'Color encodes mean annual generation (AC kWh). Hover to compare scores; click any cell to inspect.'
+              : 'Color encodes modeled 2023 generation (AC kWh). Hover for metrics; click any cell to inspect in 3D.'}
           </p>
         </div>
         <div className="heatmap-legend-pills">
