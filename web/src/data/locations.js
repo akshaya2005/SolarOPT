@@ -34,6 +34,21 @@ export const LOCATIONS = [
     isMultiYear: false,
     description: 'Single-year demonstration dataset (2023). Demonstrates energy modeling; multi-year variability cannot be established from one year.',
   },
+  {
+    id: 'phoenix_az',
+    name: 'Phoenix, AZ',
+    city: 'Phoenix',
+    state: 'AZ',
+    file: 'phoenix_az.json',
+    coordinates: [33.4484, -112.0740],
+    elevation: '332 m (NSRDB Grid)',
+    years: '2019–2023 (5 yrs)',
+    trainYears: '2019–2022 (4 yrs)',
+    heldOutYears: '2023 (1 yr)',
+    climate: 'Hot Desert (Köppen BWh)',
+    isMultiYear: true,
+    description: 'Multi-year historical dataset with 4 training years and 1 held-out test year for true out-of-sample evaluation.',
+  },
 ];
 
 export const DEFAULT_LOCATION_ID = 'miami_fl';
