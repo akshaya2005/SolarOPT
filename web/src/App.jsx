@@ -182,6 +182,7 @@ export default function App() {
               {/* 3D Sunlight View, linked to the selected heatmap configuration */}
               {selectedConfig && (
                 <SunView3D
+                  locationId={activeLocation.id}
                   locationName={activeLocation.name}
                   latitude={activeLocation.coordinates[0]}
                   longitude={activeLocation.coordinates[1]}
