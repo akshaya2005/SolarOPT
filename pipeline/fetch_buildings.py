@@ -203,7 +203,7 @@ def main():
             process_city(city["id"], lat, lon)
         except RuntimeError as error:
             print(f"  Skipping {city['id']}: {error}")  # keep going with the other cities
-        time.sleep(5) 
+        time.sleep(5)
 
 
 if __name__ == "__main__":
