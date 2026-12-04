@@ -1,10 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Line } from '@react-three/drei';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// Scene units: 1 unit ~ 1 meter. Axes: +x = east, +y = up, -z = north (+z = south)
-const SUN_DISTANCE = 5;
+// Axes: +x = east, +y = up, -z = north (+z = south)
+// Scale: 1 scene unit = 5 meters for the buildings and the map. The panel, sun path and
+// arrows are drawn bigger than real life so they stay easy to see among the buildings.
+const METERS_PER_UNIT = 10;
+const GROUND_SIZE = 300; // width of the ground in scene units (300 units = 1.5 km)
+const LIGHT_DISTANCE = 200; // sunlight comes from far away so it can reach every building
+const SHADOW_AREA = 60; // shadows are drawn this far from the panel (60 units = 300 m)
+const SUN_DISTANCE = 8; // how far the sun path and sun ball are drawn from the panel
+const SUN_SIZE = 1; // radius of the yellow sun ball
+const CAMERA_TARGET = [0, 2, 0]; // where the camera looks at first (just above the panel)
+const CENTER = [0, 0, 0]; // the panel's starting spot: on the ground at the city center
 const PANEL_WIDTH = 2.0;
 const PANEL_DEPTH = 1.2;
 const PANEL_HEIGHT = 0.9; // height of the panel center above the ground
@@ -163,7 +173,99 @@ function CompassLabels() {
   ));
 }
 
-function Scene({ lat, lon, tilt, azimuth, dayOfYear, minutes }) {
+// Is the point (x, z) inside the building's outline? (standard "ray casting" check:
+// draw a line from the point to the right and count how many edges it crosses)
+function isInside(x, z, footprint) {
+  let inside = false;
+  for (let i = 0, j = footprint.length - 1; i < footprint.length; j = i++) {
+    const [x1, z1] = footprint[i];
+    const [x2, z2] = footprint[j];
+    const crosses = z1 > z !== z2 > z && x < ((x2 - x1) * (z - z1)) / (z2 - z1) + x1;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+// Turn the buildings from fetch_buildings.py into one 3D shape
+function makeBuildingsGeometry(buildings) {
+  const blocks = [];
+
+  for (const building of buildings) {
+    // Meters -> scene units
+    const footprint = building.footprint.map(([x, z]) => [x / METERS_PER_UNIT, z / METERS_PER_UNIT]);
+    const height = building.height / METERS_PER_UNIT;
+
+    // Skip a building that the panel would be standing inside
+    if (isInside(0, 0, footprint)) continue;
+
+    // Draw the outline flat, then push it up into a block. three.js draws shapes on the
+    // x/y plane and extrudes them along z, so we draw (x, -z) and then tip the block
+    // over (rotateX) so it stands up along y with north still pointing to -z.
+    const shape = new THREE.Shape(footprint.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const block = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+    block.rotateX(-Math.PI / 2);
+    blocks.push(block);
+  }
+
+  if (blocks.length === 0) return null;
+
+  // Combining every building into one shape is much faster to draw than hundreds of shapes
+  const merged = mergeGeometries(blocks);
+  blocks.forEach((block) => block.dispose());
+  return merged;
+}
+
+// Clicking a roof puts the panel on top of that building. Clicking a wall does nothing.
+function handleBuildingClick(event, onMovePanel) {
+  event.stopPropagation(); // don't also move the panel to the ground behind the building
+  if (event.delta > 5) return; // the mouse moved, so this was a drag to rotate, not a click
+
+  // The "normal" points straight out of the surface that was clicked.
+  // On a roof it points up (y close to 1), on a wall it points sideways (y close to 0).
+  const clickedRoof = event.face && event.face.normal.y > 0.9;
+  if (clickedRoof) onMovePanel([event.point.x, event.point.y, event.point.z]);
+}
+
+function Buildings({ buildings, onMovePanel }) {
+  const geometry = useMemo(() => makeBuildingsGeometry(buildings), [buildings]);
+
+  // Free the old shape's memory when the city changes
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  if (!geometry) return null;
+  return (
+    <mesh geometry={geometry} castShadow receiveShadow onClick={(event) => handleBuildingClick(event, onMovePanel)}>
+      <meshStandardMaterial color="#e2e8f0" roughness={0.9} />
+    </mesh>
+  );
+}
+
+// Load web/public/data/buildings/<locationId>.json (made by pipeline/fetch_buildings.py).
+// Returns an empty list if the city has no buildings file.
+function useBuildings(locationId) {
+  // Remember which city the loaded buildings belong to, so we never show the old city's
+  // buildings while the new city's file is still loading
+  const [loaded, setLoaded] = useState({ locationId: null, buildings: [] });
+
+  useEffect(() => {
+    let cancelled = false; // ignore the answer if the user switched cities in the meantime
+
+    fetch(`${import.meta.env.BASE_URL}data/buildings/${locationId}.json`)
+      .then((response) => (response.ok ? response.json() : { buildings: [] }))
+      .catch(() => ({ buildings: [] }))
+      .then((data) => {
+        if (!cancelled) setLoaded({ locationId, buildings: data.buildings || [] });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [locationId]);
+
+  return loaded.locationId === locationId ? loaded.buildings : [];
+}
+
+function Scene({ lat, lon, tilt, azimuth, dayOfYear, minutes, buildings, panelSpot, onMovePanel }) {
   const sun = useMemo(
     () => sunVector(makeDate(dayOfYear, minutes, lon), lat, lon),
     [lat, lon, dayOfYear, minutes]
@@ -184,56 +286,104 @@ function Scene({ lat, lon, tilt, azimuth, dayOfYear, minutes }) {
 
   const sunUp = sun.altitudeDeg > 0;
   const sunPosition = sun.vector.clone().multiplyScalar(SUN_DISTANCE).add(new THREE.Vector3(0, PANEL_HEIGHT, 0));
+  // The light that makes the shadows sits far away in the sun's direction (above the
+  // buildings). The yellow sun ball stays close to the panel so it's easy to see.
+  // The shadow light aims at wherever the panel is, so shadows stay sharp around it.
+  const [panelX, panelY, panelZ] = panelSpot; // panelY is above 0 when it's on a roof
+  const lightTarget = useMemo(() => new THREE.Object3D(), []);
+  const lightPosition = sun.vector
+    .clone()
+    .multiplyScalar(LIGHT_DISTANCE)
+    .add(new THREE.Vector3(panelX, panelY, panelZ));
+
+  // Click on the ground to move the panel there
+  function handleGroundClick(event) {
+    if (event.delta > 5) return; // the mouse moved, so this was a drag to rotate, not a click
+    onMovePanel([event.point.x, 0, event.point.z]);
+  }
+
+  const skyColor = sunUp ? '#e0f2fe' : '#1e293b';
 
   return (
     <>
-      <color attach="background" args={[sunUp ? '#e0f2fe' : '#1e293b']} />
+      <color attach="background" args={[skyColor]} />
+      {/* Fog fades the far-away ground into the sky so you don't see where the map ends */}
+      <fog attach="fog" args={[skyColor, 80, GROUND_SIZE / 2]} />
       <ambientLight intensity={sunUp ? 0.45 : 0.15} />
       <hemisphereLight args={['#ffffff', '#94a3b8', sunUp ? 0.35 : 0.05]} />
       {sunUp && (
         <directionalLight
-          position={sunPosition.toArray()}
+          position={lightPosition.toArray()}
+          target={lightTarget}
           intensity={2.2}
           castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
-          shadow-camera-left={-6}
-          shadow-camera-right={6}
-          shadow-camera-top={6}
-          shadow-camera-bottom={-6}
-          shadow-camera-near={0.5}
-          shadow-camera-far={30}
+          shadow-mapSize-width={4096}
+          shadow-mapSize-height={4096}
+          shadow-camera-left={-SHADOW_AREA}
+          shadow-camera-right={SHADOW_AREA}
+          shadow-camera-top={SHADOW_AREA}
+          shadow-camera-bottom={-SHADOW_AREA}
+          shadow-camera-near={1}
+          shadow-camera-far={LIGHT_DISTANCE * 2}
           shadow-bias={-0.0005}
+          shadow-normalBias={0.05}
         />
       )}
 
+      <primitive object={lightTarget} position={[panelX, panelY, panelZ]} />
+
       {/* Ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[6, 64]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={handleGroundClick}>
+        <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
         <meshStandardMaterial color="#d9e3d0" />
       </mesh>
-      <gridHelper args={[12, 12, '#94a3b8', '#cbd5e1']} position={[0, 0.005, 0]} />
-      <CompassLabels />
+      <Buildings buildings={buildings} onMovePanel={onMovePanel} />
 
-      <Post />
-      <Panel tilt={tilt} azimuth={azimuth} />
+      {/* Everything in this group moves together when the panel is moved */}
+      <group position={[panelX, panelY, panelZ]}>
+        <CompassLabels />
+        <Post />
+        <Panel tilt={tilt} azimuth={azimuth} />
 
-      {/* Sun path and sun */}
-      {pathPoints.length > 1 && (
-        <Line points={pathPoints} color="#f59e0b" lineWidth={2} dashed dashSize={0.3} gapSize={0.2} />
-      )}
-      {sunUp && (
-        <mesh position={sunPosition.toArray()}>
-          <sphereGeometry args={[0.45, 32, 32]} />
-          <meshBasicMaterial color="#fbbf24" />
-        </mesh>
-      )}
+        {/* Sun path and sun */}
+        {pathPoints.length > 1 && (
+          <Line points={pathPoints} color="#f59e0b" lineWidth={2} dashed dashSize={0.8} gapSize={0.5} />
+        )}
+        {sunUp && (
+          <mesh position={sunPosition.toArray()}>
+            <sphereGeometry args={[SUN_SIZE, 32, 32]} />
+            <meshBasicMaterial color="#fbbf24" />
+          </mesh>
+        )}
 
-      {/* Panel normal (purple) and direction to the sun (orange) */}
-      <Arrow direction={normal} color="#7c3aed" length={1.8} />
-      {sunUp && <Arrow direction={sun.vector} color="#d97706" length={2.6} />}
+        {/* Panel normal (purple) and direction to the sun (orange) */}
+        <Arrow direction={normal} color="#7c3aed" length={1.8} />
+        {sunUp && <Arrow direction={sun.vector} color="#d97706" length={2.6} />}
+      </group>
     </>
   );
+}
+
+// When the panel moves, slide the camera along with it so the view stays the same,
+// just centered on the panel's new spot
+function FollowPanel({ panelSpot }) {
+  const getScene = useThree((state) => state.get);
+  const lastSpot = useRef(panelSpot);
+
+  useEffect(() => {
+    const { camera, controls } = getScene(); // controls = the OrbitControls below
+    if (!controls) return;
+    const [x, y, z] = panelSpot;
+    const [lastX, lastY, lastZ] = lastSpot.current;
+    camera.position.x += x - lastX;
+    camera.position.y += y - lastY;
+    camera.position.z += z - lastZ;
+    controls.target.set(x, y + 2, z);
+    controls.update();
+    lastSpot.current = panelSpot;
+  }, [getScene, panelSpot]);
+
+  return null;
 }
 
 /**
@@ -242,10 +392,26 @@ function Scene({ lat, lon, tilt, azimuth, dayOfYear, minutes }) {
  * facing direction and the sun. Sun position is computed from lat/lon/time only
  * (not including clouds or weather)
  */
-export function SunView3D({ locationName, latitude, longitude, tilt, azimuth }) {
+export function SunView3D({ locationId, locationName, latitude, longitude, tilt, azimuth }) {
+  const buildings = useBuildings(locationId);
   const [dayOfYear, setDayOfYear] = useState(172); // ~June 21
   const [minutes, setMinutes] = useState(11 * 60);
   const [playing, setPlaying] = useState(false);
+
+  // Where the panel stands, in scene units from the city center: [x, height, z].
+  // The height is 0 on the ground, or the building's height when it's on a roof.
+  // Remember the city too, so the panel goes back to the center when you switch cities.
+  const [moved, setMoved] = useState({ locationId, spot: CENTER });
+  const panelSpot = moved.locationId === locationId ? moved.spot : CENTER;
+  const movePanel = (spot) => setMoved({ locationId, spot });
+  const isMoved = panelSpot !== CENTER;
+
+  // Describe the panel's spot in meters, e.g. "120 m east, 45 m north of the center"
+  const metersEast = Math.round(panelSpot[0] * METERS_PER_UNIT);
+  const metersUp = Math.round(panelSpot[1] * METERS_PER_UNIT);
+  const metersNorth = Math.round(-panelSpot[2] * METERS_PER_UNIT);
+  let spotLabel = `${Math.abs(metersEast)} m ${metersEast >= 0 ? 'east' : 'west'}, ${Math.abs(metersNorth)} m ${metersNorth >= 0 ? 'north' : 'south'} of the center`;
+  if (metersUp > 0) spotLabel += `, on a roof ${metersUp} m up`;
 
   // Play button: advance the clock 10 minutes every 80 ms, wrapping at midnight.
   useEffect(() => {
@@ -280,13 +446,13 @@ export function SunView3D({ locationName, latitude, longitude, tilt, azimuth }) 
         <div>
           <h3 className="card-title-main">3D Sunlight View</h3>
           <p className="card-subtitle-main">
-            {locationName} ({latLabel}, {lonLabel}) · panel at {tilt}° tilt facing {azimuth}° · drag to rotate, scroll to zoom
+            {locationName} ({latLabel}, {lonLabel}) · panel at {tilt}° tilt facing {azimuth}° · drag to rotate, scroll to zoom, click the ground or a roof to move the panel
           </p>
         </div>
       </div>
 
       <div style={{ height: 380, borderRadius: 8, overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-        <Canvas shadows camera={{ position: [9, 6, 11], fov: 45 }}>
+        <Canvas shadows camera={{ position: [20, 14, 25], fov: 45, far: 1000 }}>
           <Scene
             lat={latitude}
             lon={longitude}
@@ -294,8 +460,12 @@ export function SunView3D({ locationName, latitude, longitude, tilt, azimuth }) 
             azimuth={azimuth}
             dayOfYear={dayOfYear}
             minutes={minutes}
+            buildings={buildings}
+            panelSpot={panelSpot}
+            onMovePanel={movePanel}
           />
-          <OrbitControls target={[0, 2, 0]} maxPolarAngle={Math.PI / 2 - 0.05} minDistance={4} maxDistance={25} />
+          <FollowPanel panelSpot={panelSpot} />
+          <OrbitControls makeDefault target={CAMERA_TARGET} maxPolarAngle={Math.PI / 2 - 0.05} minDistance={4} maxDistance={90} />
         </Canvas>
       </div>
 
@@ -329,6 +499,14 @@ export function SunView3D({ locationName, latitude, longitude, tilt, azimuth }) 
         <button type="button" className="preset-btn" onClick={() => setPlaying((p) => !p)}>
           {playing ? 'Pause' : 'Play day'}
         </button>
+        <button
+          type="button"
+          className="preset-btn"
+          onClick={() => movePanel(CENTER)}
+          disabled={!isMoved}
+        >
+          Reset panel spot
+        </button>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, marginTop: 10, fontSize: 13, color: '#475569' }}>
@@ -339,11 +517,18 @@ export function SunView3D({ locationName, latitude, longitude, tilt, azimuth }) 
           Incidence angle: <strong>{sunUp ? `${Math.round(incidenceDeg)}°` : '—'}</strong>
         </span>
         <span>{status}</span>
+        {isMoved && <span>Panel: {spotLabel}</span>}
       </div>
       <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>
         Purple arrow: direction the panel faces. Orange arrow: direction to the sun. A smaller angle
         between them means more direct sunlight. Times are local standard time; clouds are not shown.
       </p>
+      {buildings.length > 0 && (
+        <p style={{ fontSize: 12, color: '#64748b', margin: '4px 0 0' }}>
+          Buildings are shown for context only and are not part of the energy estimate. The panel
+          is drawn larger than real size. Building data © OpenStreetMap contributors.
+        </p>
+      )}
     </div>
   );
 }
